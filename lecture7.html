@@ -201,6 +201,7 @@ BP = 7.3844, df = 1, <span class="hl">p-value = 0.006579</span></pre></div></div
     </div>
   </div>
 
+  <div class="callout note"><div class="c-title">Worth knowing — heteroskedasticity often means mixed groups</div><p>In practice heteroskedasticity usually means the data isn't <strong>homogeneous</strong>: it mixes groups that behave differently. In the food data, households above an income of about 20 ($2,000 a week) spread far more than those below it. One practical cure is to change the sample: model each group separately, or narrow the range (one income band, one region). That's reasonable when the data is large. Usually, though, you want a single model for the whole relationship and all the data, so you keep it as it is and fix the problem statistically, as below.</p></div>
   <h3>Fix 1: heteroskedasticity-consistent (robust) standard errors</h3>
   <div class="code" data-label="White / HC1 standard errors"><pre class="r">
 foodeq &lt;- lm(food_exp~income,data=food)
@@ -249,9 +250,12 @@ Wald test
 2     38 -1 107.48  &lt; 2.2e-16 ***</span></pre></div></div>
   <figure class="figure"><img src="assets/img/l7-gls-resid.png" alt="GLS standardized residuals against fitted values" loading="lazy"><figcaption><b>plot(fit.gls)</b>: standardized residuals (each divided by its own assumed SD) against fitted values. The fan is gone: the band is roughly even across the whole range, so the weights captured the heteroskedasticity.</figcaption></figure>
   <div class="callout trap"><div class="c-title">Worth knowing — robust SE or GLS?</div><ul>
-    <li><strong>Robust SE:</strong> same line as OLS, corrected uncertainty, no assumption about the variance form. Safe default.</li>
-    <li><strong>GLS:</strong> a new, more efficient line, but only if the variance form you assume is right. The textbook assumes Var ∝ income (<code>weights = varFixed(~income)</code>), which gives 78.68 + 10.45 × income. The script assumes Var ∝ income², which gives 76.27 + 10.61 × income. Different assumptions, slightly different answers.</li>
+    <li><strong>Robust SE:</strong> same line as OLS; only the standard errors, t-values and p-values change. No assumption about the form of the variance.</li>
+    <li><strong>GLS:</strong> re-estimates everything (a new, more efficient line). The weight is your choice: <code>~income</code>, <code>~income^2</code> or <code>~sqrt(income)</code> are all fine, so pick the one that gives the better result. The textbook uses Var ∝ income (<code>varFixed(~income)</code>: 78.68 + 10.45 × income), the script uses Var ∝ income² (76.27 + 10.61 × income).</li>
+    <li>The weights don't appear as a coefficient in the output, and <code>summary(fit.gls)</code> shows no R² and no F-test. That's why the script runs <code>waldtest.default</code> for the overall test.</li>
+    <li>Both fixes are acceptable; GLS is the more thorough one, because it corrects the estimation itself and not just the standard errors.</li>
   </ul></div>
+  <div class="callout key"><div class="c-title">Worth knowing — don't re-run bptest after the fix</div><p>Robust SEs and GLS don't change the data or the variables, and <code>bptest</code> works on the OLS residuals, so running it again would report heteroskedasticity again. Check the fix with the plot instead: <code>plot(fit.gls)</code> no longer shows a funnel. Re-testing makes sense only when the fix <em>changes the model</em>, as with <code>vif</code> after <code>stepAIC</code> dropped a variable, or <code>bgtest</code>/<code>dwtest</code> after adding the lagged y below.</p></div>
 </section>
 
 <section class="section" id="s-serial">
@@ -339,6 +343,7 @@ lag(resid)_4  0.0122046  0.1064374  0.1147   0.9087</span>
   </div>
 
   <h3>Solving it: add the lagged y</h3>
+  <p>The cure is the opposite of multicollinearity's: instead of <em>deleting</em> a variable, we <em>add</em> one, yesterday's y. Today's value depends on x <strong>and</strong> on its own past, like a share price today depending on yesterday's price.</p>
   <div class="code" data-label="solving the serial-correlation"><pre class="r">
 model2 = lm(y2[-1]~y2[-100] + x[-1])
 summary(model2)
