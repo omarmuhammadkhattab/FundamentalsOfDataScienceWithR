@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ch 7 · Econometric Problems — DS550</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Caveat:wght@500;700&family=Fraunces:ital,opsz,wght@0,9..144,400..800;1,9..144,400..700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/data/econ.js"></script>
+<script src="assets/site.js"></script>
+<script>
+const CARS = 'cars = read.csv("cars.csv")\n', FOOD = 'food = read.csv("food.csv")\n';
+const SIM = 'set.seed(123456)\nx = rep(c(1, -1), 50)\ny2 = 1 + .5*x + arima.sim(list(ar = .8), n = 100)\n';
+window.R_SNIPPETS = [
+  { label: 'cars + VIF', code: 'library(car)\n' + CARS + 'mod1 = lm(mpg ~ ., data = cars)\nsummary(mod1)\nvif(mod1)' },
+  { label: 'stepAIC fix', code: 'library(car)\n' + CARS + 'mod1 = lm(mpg ~ ., data = cars)\nmod1.step = MASS::stepAIC(mod1)\nsummary(mod1.step)\nvif(mod1.step)' },
+  { label: 'food plots', code: FOOD + 'mod1 = lm(food_exp ~ income, data = food)\nplot(food$income, food$food_exp); abline(mod1)\nplot(fitted(mod1), residuals(mod1)); abline(h = 0, col = 2)' },
+  { label: 'bptest + HC1', code: 'library(lmtest)\nlibrary(car)\n' + FOOD + 'foodeq = lm(food_exp ~ income, data = food)\nbptest(foodeq)\ncoeftest(foodeq, vcov. = hccm(foodeq, type = "hc1"))' },
+  { label: 'GLS', code: 'library(nlme)\n' + FOOD + 'fit.gls = gls(food_exp ~ income, data = food, weights = varFunc(~income^2))\nsummary(fit.gls)' },
+  { label: 'serial tests', code: 'library(lmtest)\n' + SIM + 'model1 = lm(y2 ~ x)\ncor(model1$residuals[-100], model1$residuals[-1])\nbgtest(model1)\ndwtest(model1)\npacf(model1$residuals)' },
+  { label: 'fix: lagged y', code: 'library(lmtest)\n' + SIM + 'model2 = lm(y2[-1] ~ y2[-100] + x[-1])\nsummary(model2)\nbgtest(model2)\ndwtest(model2)' }
+];
+</script>
+</head>
+<body data-page="l7">
+
+<header class="hero">
+  <div class="hero-inner">
+    <div class="big-num">07</div>
+    <div>
+      <div class="kicker">Chapter 7 · econometric problems</div>
+      <h1>Three ways OLS goes <em>quietly</em> wrong</h1>
+      <p class="lead">OLS is the best linear unbiased estimator only when its assumptions hold. This chapter covers the three classic problems that break them in real data. For each one: what it is, how to spot it with a plot and a test, and how to fix it in R. They are <strong>multicollinearity</strong> (car fuel economy), <strong>heteroskedasticity</strong> (household food spending) and <strong>serial correlation</strong> (a simulated time series).</p>
+      <div class="chips"><span class="chip">vif</span><span class="chip">stepAIC</span><span class="chip">bptest</span><span class="chip">hccm · coeftest</span><span class="chip">gls · varFunc</span><span class="chip">bgtest</span><span class="chip">dwtest</span><span class="chip">pacf</span><span class="chip">dynlm · L()</span></div>
+      <div class="hero-meta"><span><b>Data:</b> cars (392 cars), food (40 households) from <i>Principles of Econometrics</i>, plus simulated series</span></div>
+    </div>
+  </div>
+</header>
+
+<div class="page">
+<aside class="toc"></aside>
+<main class="content">
+
+<section class="section" id="s-map">
+  <div class="sec-head"><span class="sec-num">7.1</span><h2>The three problems at a glance</h2></div>
+  <p>Back in Chapter 3, the <strong>Gauss–Markov theorem</strong> said OLS is BLUE (the best linear unbiased estimator) when the errors have constant variance and are not correlated with each other. This chapter is about what happens in practice when those conditions fail, plus one problem that doesn't break them but still causes trouble.</p>
+  <div class="table-wrap"><table class="t">
+    <tr><th>Problem</th><th>What it means</th><th>Coefficients</th><th>Standard errors</th><th>Detect</th><th>Fix (this lecture)</th></tr>
+    <tr><td><strong>Multicollinearity</strong></td><td>X's move together</td><td>still unbiased, but unstable</td><td>too <strong>large</strong> → "not significant"</td><td class="mono">cor, vif</td><td>drop variables: <span class="mono">stepAIC</span></td></tr>
+    <tr><td><strong>Heteroskedasticity</strong></td><td>error spread changes with x</td><td>still unbiased</td><td><strong>wrong</strong> (OLS no longer best)</td><td class="mono">plots, bptest</td><td>robust SE (<span class="mono">hccm</span>) or GLS (<span class="mono">gls</span>)</td></tr>
+    <tr><td><strong>Serial correlation</strong></td><td>today's error depends on yesterday's</td><td>still unbiased*</td><td><strong>wrong</strong>, usually too small</td><td class="mono">lag plot, pacf, bgtest, dwtest</td><td>add lagged y: <span class="mono">dynlm</span></td></tr>
+  </table></div>
+  <p class="small muted">* as long as the model doesn't already contain a lagged y.</p>
+  <div class="callout note"><div class="c-title">Worth knowing — each problem belongs to a kind of data</div><ul>
+    <li><strong>Many X's</strong> → expect multicollinearity (and usually fix it by deleting or selecting variables).</li>
+    <li><strong>Cross-section data</strong> on units of very different sizes (poor and rich households, small and big firms) → expect heteroskedasticity.</li>
+    <li><strong>Time-series data</strong>, or anything ordered in time → expect serial correlation. In time series it's practically normal; the question is only how to deal with it.</li>
+  </ul></div>
+  <div class="callout plain"><div class="c-title">in plain words</div><p>None of these problems moves the regression line far from the truth on average. What they break is the <em>uncertainty</em> R reports: the standard errors, and with them every t-value, p-value and star. You might call a variable significant when it isn't, or miss one that is.</p></div>
+  <div class="callout key"><div class="c-title">Worth knowing — the same three steps every time, and multicollinearity first</div><p>For each problem: (1) recognise it and the kind of data that has it, (2) detect it with a plot and a test, (3) fix it. Multicollinearity is handled <strong>first</strong>, because its usual fix removes variables. That changes the model, so test for heteroskedasticity and serial correlation only after it's solved. That's also why econometrics textbooks always cover it first.</p></div>
+</section>
+
+<section class="section" id="s-mc">
+  <div class="sec-head"><span class="sec-num">7.2</span><h2>Problem 1: multicollinearity</h2></div>
+  <p>There is <strong>collinearity</strong> when two or more X's move closely together, so the data can't tell their separate effects apart. Collinearity doesn't break the Gauss–Markov assumptions, so the estimates are still unbiased. But their variances become large, so coefficients look <em>insignificant</em> even when R² and the F-test are high.</p>
+  <div class="code" data-label="the data and the full model"><pre class="r">
+rm(list=ls())
+library("PoEdata")  # data sets of Principles of Econometrics 4e (Hill et al.)
+library(knitr)      # kable(): prints a neat table
+library(broom)      # tidy(): turns lm output into a table
+data("cars", package="PoEdata")
+mod1 &lt;- lm(mpg~., data=cars)
+kable(tidy(mod1), caption="A simple linear 'mpg' model")
+</pre><div class="out" data-label="R output — click highlights"><pre>|term        |   estimate| std.error|  statistic|   p.value|
+|:-----------|----------:|---------:|----------:|---------:|
+|(Intercept) | 44.3709616| 1.4806851| 29.9665086| 0.0000000|
+<span class="ann" data-n="<b>Cylinders and engine size are not significant</b> (p = 0.52 and 0.13), although bigger engines obviously burn more fuel. Their correlations with mpg are −0.78 and −0.81. This is the classic symptom of multicollinearity.">|cyl         | -0.2677968| 0.4130673| -0.6483126| 0.5171663|
+|eng         | -0.0126740| 0.0082501| -1.5362247| 0.1252983|</span>
+<span class="ann" data-n="<b>Weight is highly significant:</b> each extra pound lowers fuel economy by 0.0057 mpg, so 1,000 lbs cost about 5.7 mpg.">|wgt         | -0.0057079| 0.0007139| -7.9951428| 0.0000000|</span>
+
+<span class="ann" data-n="From <code>summary(mod1)</code>: the model as a whole is strong (R² = 0.70, F = 300.8, p &lt; 2.2e-16) while two of its three X's look useless. A high R² with insignificant coefficients points to multicollinearity.">Multiple R-squared:  0.6993,  F-statistic: 300.8 on 3 and 388 DF,  p-value: &lt; 2.2e-16</span></pre></div></div>
+  <p><strong>cars</strong>: 392 cars from consumer magazines. <code>mpg</code> = miles per gallon (y); <code>cyl</code> = number of cylinders; <code>eng</code> = engine displacement (cubic inches); <code>wgt</code> = weight (lbs). <code>tidy()</code> + <code>kable()</code> just print the coefficient table in a neater format: the numbers are the same as <code>summary(mod1)</code>.</p>
+  <div class="callout warn"><div class="c-title">Detail — two different "cars"</div><p>Base R already has a dataset called <code>cars</code> (50 old cars: <code>speed</code> and <code>dist</code>). <code>data("cars", package = "PoEdata")</code> loads the econometrics one instead. If PoEdata isn't installed, <code>lm(mpg ~ ., data = cars)</code> fails with "object 'mpg' not found". You're looking at the wrong <code>cars</code>.</p></div>
+  <div class="callout note"><div class="c-title">Worth knowing — a whole textbook's data in one package</div><p>PoEdata holds every dataset used in the book <i>Principles of Econometrics</i>, so you can reproduce any example from it: find the dataset's name in the book and load it with <code>data("name", package = "PoEdata")</code>. No <code>read.csv</code> needed. <code>kable(tidy(...))</code> only changes how the output looks (a neat table you can also export to LaTeX); you can skip it and use <code>summary()</code>.</p></div>
+  <div class="table-wrap"><table class="t">
+    <tr><th></th><th class="mono">mpg</th><th class="mono">cyl</th><th class="mono">eng</th><th class="mono">wgt</th></tr>
+    <tr><td class="mono">cyl</td><td class="num">−0.778</td><td class="num">1</td><td class="num"><b>0.951</b></td><td class="num">0.898</td></tr>
+    <tr><td class="mono">eng</td><td class="num">−0.805</td><td class="num"><b>0.951</b></td><td class="num">1</td><td class="num"><b>0.933</b></td></tr>
+    <tr><td class="mono">wgt</td><td class="num">−0.832</td><td class="num">0.898</td><td class="num"><b>0.933</b></td><td class="num">1</td></tr>
+  </table></div>
+  <p>The three X's are correlated with each other above 0.89 (<code>round(cor(cars), 3)</code>). Bigger engines have more cylinders and sit in heavier cars, so there's hardly any car with a big engine and few cylinders that could separate their effects.</p>
+
+  <h3>Testing: the variance inflation factor</h3>
+  <div class="code" data-label="testing (VIF)"><pre class="r">
+library(car)
+tab &lt;- tidy(vif(mod1))
+kable(tab, caption="Variance inflation factors for the 'mpg' regression model",
+      col.names=c("regressor","VIF"))
+</pre><div class="out"><pre>|regressor |       VIF|
+|:---------|---------:|
+|cyl       | <span class="hl">10.515508</span>|
+|eng       | <span class="hl">15.786455</span>|
+|wgt       |  7.788716|</pre></div></div>
+  <div class="formula">$$ \text{VIF}_j = \frac{1}{1-R_j^2} $$<span class="f-cap">R²ⱼ = R² from regressing xⱼ on the other X's. The standard error of bⱼ is √VIF times what it would be without the overlap.</span></div>
+  <p>The rule of thumb in the script: a regressor <strong>produces collinearity if its VIF is greater than 10</strong>. Here cyl (10.5) and eng (15.8) do. (In Chapter 6 we also used the softer warning zone of 5–10.) In newer versions of broom, <code>tidy(vif(mod1))</code> prints a "deprecated" warning; plain <code>vif(mod1)</code> gives the same numbers.</p>
+  <div class="widget" id="w-vif">
+    <div class="w-head"><span class="w-badge">explore</span><span class="w-title">How correlation between two X's inflates the variance</span></div>
+    <div class="w-body">
+      <div class="slider"><label for="vif-r">correlation r</label><input type="range" id="vif-r" min="0" max="0.99" step="0.001" value="0.933"><output id="vif-ro"></output></div>
+      <svg id="vif-svg"></svg>
+      <div class="readout" id="vif-stats"></div>
+      <div class="explain" id="vif-exp"></div>
+    </div>
+  </div>
+
+  <h3>Solving it: stepwise regression</h3>
+  <div class="code" data-label="solving the multicollinearity"><pre class="r">
+mod1.step = MASS::stepAIC(mod1)
+summary(mod1.step)
+vif(mod1.step)
+</pre><div class="out" data-label="R output — click highlights"><pre>Start:  AIC=1146.9
+mpg ~ cyl + eng + wgt
+       Df Sum of Sq    RSS    AIC
+<span class="ann" data-n="<b>Removing cyl lowers AIC</b> (1146.9 → 1145.3), so it goes. It had the smallest Sum of Sq: almost nothing it says isn't already said by eng and wgt.">- cyl   1      7.76 7170.3 1145.3</span>
+&lt;none&gt;              7162.5 1146.9
+- eng   1     43.57 7206.1 1147.3
+- wgt   1   1180.02 8342.6 1204.7
+
+Step:  AIC=1145.33
+mpg ~ eng + wgt
+       Df Sum of Sq    RSS    AIC
+&lt;none&gt;              7170.3 1145.3
+...
+Coefficients:
+              Estimate Std. Error t value Pr(>|t|)
+(Intercept) 43.7776194  1.1630993  37.639  &lt; 2e-16 ***
+<span class="ann" data-n="<b>eng is now significant</b> (p = 0.004, it was 0.125). Its standard error fell from 0.00825 to 0.00577 once cyl, its 0.95-correlated twin, was removed.">eng         -0.0164971  0.0057653  -2.861  0.00444 **</span>
+wgt         -0.0057511  0.0007103  -8.097 7.31e-15 ***
+
+<span class="ann" data-n="<b>R² is practically unchanged</b> (0.6993 → 0.6990) and adjusted R² even rose (0.6970 → 0.6974). Nothing was lost by dropping cyl.">Residual standard error: 4.293 on 389 degrees of freedom
+Multiple R-squared:  0.699,	Adjusted R-squared:  0.6974</span>
+
+     eng      wgt
+<span class="ann" data-n="<b>Both VIFs are now 7.72, below 10.</b> With only two X's they must be equal: each is 1/(1 − r²) with r = 0.933, the correlation between eng and wgt.">7.720729 7.720729</span></pre></div></div>
+  <p><code>MASS::stepAIC</code> uses <code>stepAIC</code> from MASS without loading the whole package (Chapter 6). The default direction is "both". Dropping one of the overlapping X's is the simplest cure: the model loses almost no fit and the remaining coefficients become precise.</p>
+  <div class="callout note"><div class="c-title">Worth knowing — why not just drop the highest VIF?</div><p>Deleting the variable with the largest VIF (here <code>eng</code>, 15.8) by hand is also a valid fix. Stepwise regression let AIC decide instead, and it removed <code>cyl</code>, which gives the lower AIC. Either way, after the fix no VIF is above 10.</p></div>
+  <div class="callout plain"><div class="c-title">Worth knowing — when you can't drop a variable</div><p>If theory says every X must stay in the model, there are other cures, such as <strong>ridge regression</strong> and other <strong>shrinkage estimators</strong>. They keep all the X's and accept a small bias in exchange for a much smaller variance. They only improve things partly, and they aren't covered in this course; deleting the redundant variable remains the common solution.</p></div>
+</section>
+
+<section class="section" id="s-het">
+  <div class="sec-head"><span class="sec-num">7.3</span><h2>Problem 2: heteroskedasticity</h2></div>
+  <p>Gauss–Markov assumes <strong>homoskedasticity</strong>: every observation's error comes from a distribution with the same variance σ². In economic data the spread of y often grows with an x instead. Low-income households all spend about the same on food, while high-income households can choose to spend their extra income on food or on something else, so their spending varies much more.</p>
+  <div class="code" data-label="the food model"><pre class="r">
+data("food",package="PoEdata")
+mod1 &lt;- lm(food_exp~income, data=food)
+summary(mod1)
+plot(food$income,food$food_exp, type="p",
+     xlab="income", ylab="food expenditure")
+abline(mod1)
+</pre><div class="out"><pre>Coefficients:
+            Estimate Std. Error t value Pr(>|t|)
+(Intercept)   83.416     43.410   1.922   0.0622 .
+income        10.210      2.093   4.877 1.95e-05 ***
+
+Residual standard error: 89.52 on 38 degrees of freedom
+Multiple R-squared:  0.385,	Adjusted R-squared:  0.3688</pre></div></div>
+  <p><strong>food</strong>: 40 households. <code>food_exp</code> = weekly food spending in $; <code>income</code> = weekly income in <strong>units of $100</strong>. So the slope 10.21 means: each extra $100 of weekly income adds about $10.21 to the food bill.</p>
+  <div class="fig-row">
+    <figure class="figure"><img src="assets/img/l7-food-scatter.png" alt="Food expenditure against income with OLS line" loading="lazy"><figcaption><b>The fan shape.</b> At low income the points hug the line; at high income they spread from about $100 to $590.</figcaption></figure>
+    <figure class="figure"><img src="assets/img/l7-food-res-income.png" alt="Residuals against income" loading="lazy"><figcaption><b>Residuals vs income</b> (<code>plot(food$income, res)</code>; <code>abline(0, 0, col = 2)</code> draws the zero line). The band of residuals widens to the right.</figcaption></figure>
+  </div>
+  <p>Plotting the residuals against the suspected x, or against the fitted values ŷ (<code>plot(yhat, res)</code>, which looks the same here because there's only one x), is the visual check. <code>residuals(mod1)</code> and <code>fitted(mod1)</code> extract them.</p>
+
+  <h3>Testing: Breusch–Pagan</h3>
+  <div class="code" data-label="heteroskedasticity test"><pre class="r">
+library(lmtest)
+bptest(mod1)
+</pre><div class="out"><pre>	studentized Breusch-Pagan test
+
+data:  mod1
+BP = 7.3844, df = 1, <span class="hl">p-value = 0.006579</span></pre></div></div>
+  <div class="grid2">
+    <div class="card"><span class="tag">how it works</span><h4>Can x predict the squared residuals?</h4><p>Regress e² on the X's. If the error variance didn't depend on them, that regression would explain nothing. BP = n × R² of that regression; df = number of X's. H₀: the variance is constant (homoskedasticity).</p></div>
+    <div class="card rose"><span class="tag">result</span><h4>p = 0.0066 &lt; 0.05</h4><p><strong>Reject H₀:</strong> the variance of food spending changes with income. The OLS standard errors above can't be trusted.</p></div>
+  </div>
+  <div class="callout note"><div class="c-title">Breusch–Pagan or Goldfeld–Quandt?</div><p>Both have H₀ = constant variance. Goldfeld–Quandt (Chapter 5) splits the sorted data in two and compares the halves; Breusch–Pagan uses all the data at once and doesn't need a sort order. Here both agree: <code>gqtest(mod1, order.by = ~income, data = food)</code> gives p = 0.0046.</p></div>
+  <div class="widget" id="w-fan">
+    <div class="w-head"><span class="w-badge">play</span><span class="w-title">Make the fan, watch the test and the standard errors react</span></div>
+    <div class="w-body">
+      <p class="hint">Simulated households with the same incomes as the food data. The slider sets how fast the spread grows with income. 0 = constant variance.</p>
+      <div class="controls"><button class="btn" id="fan-real">show the real food data</button></div>
+      <div class="slider"><label for="fan-g">spread grows with income</label><input type="range" id="fan-g" min="0" max="1" step="0.01" value="0.6"><output id="fan-go"></output></div>
+      <svg id="fan-svg"></svg>
+      <div class="readout" id="fan-stats"></div>
+      <div class="explain" id="fan-exp"></div>
+    </div>
+  </div>
+
+  <h3>Fix 1: heteroskedasticity-consistent (robust) standard errors</h3>
+  <div class="code" data-label="White / HC1 standard errors"><pre class="r">
+foodeq &lt;- lm(food_exp~income,data=food)
+kable(tidy(foodeq),caption="Regular standard errors in the 'food' equation")
+library(car)
+cov1 &lt;- hccm(foodeq, type="hc1") #needs package 'car'
+food.HC1 &lt;- coeftest(foodeq, vcov.=cov1)
+kable(tidy(food.HC1),caption="Robust (HC1) standard errors in the 'food' equation")
+</pre><div class="out" data-label="R output — click highlights"><pre>Regular standard errors
+|term        | estimate| std.error| statistic|   p.value|
+|(Intercept) | 83.41600| 43.410163|  1.921578| 0.0621824|
+|income      | 10.20964|  2.093263|  4.877381| 0.0000195|
+
+Robust (HC1) standard errors
+|term        | estimate| std.error| statistic|   p.value|
+<span class="ann" data-n="<b>Same estimates, different standard errors.</b> Robust standard errors don't change the line at all (83.416 and 10.210); they only recompute how uncertain it is, allowing each observation its own error variance.">|(Intercept) | 83.41600| <span class="hl">27.463748</span>|  3.037313| 0.0042989|</span>
+<span class="ann" data-n="<b>income: SE 2.093 → 1.809.</b> Here the robust SE is <i>smaller</i>, so income looks even more significant (t = 5.64). Robust SEs can go either way; usually they are bigger. The intercept even becomes significant (p = 0.004, it was 0.062).">|income      | 10.20964|  <span class="hl">1.809077</span>|  5.643566| 0.0000018|</span></pre></div></div>
+  <ul>
+    <li><code>hccm()</code> (<strong>h</strong>eteroskedasticity-<strong>c</strong>onsistent <strong>c</strong>ovariance <strong>m</strong>atrix, package car) computes White's robust variances. <code>type = "hc1"</code> adds a small-sample correction n/(n − k).</li>
+    <li><code>coeftest(model, vcov. = cov1)</code> (package lmtest) redoes the t-tests with that covariance matrix instead of the usual one.</li>
+    <li>This is the <strong>easiest fix</strong>: keep OLS, just report honest standard errors. You don't need to know the form of the heteroskedasticity.</li>
+  </ul>
+
+  <h3>Fix 2: generalized least squares (GLS)</h3>
+  <div class="code" data-label="GLS with a variance function"><pre class="r">
+library(nlme)
+fit.gls=gls(food_exp~income,data=food, weights =varFunc(~income^2) )
+summary(fit.gls)
+waldtest.default(fit.gls)
+plot(fit.gls)
+</pre><div class="out" data-label="R output — click highlights"><pre>Generalized least squares fit by REML
+<span class="ann" data-n="<b>The assumed variance form:</b> <code>varFunc(~income^2)</code> creates fixed weights, meaning Var(eᵢ) = σ² × incomeᵢ². So the error's standard deviation grows in proportion to income. GLS then gives each household weight 1/incomeᵢ²: the noisy high-income households count less.">Variance function:
+ Structure: fixed weights
+ Formula: ~income^2</span>
+
+Coefficients:
+<span class="ann" data-n="<b>GLS changes the estimates</b> (OLS: 83.42 and 10.21) <b>and</b> the standard errors. Income's SE fell to 1.02 (OLS 2.09), because GLS uses the information about which observations are reliable. If the variance form is right, GLS is BLUE again.">               Value Std.Error   t-value p-value
+(Intercept) 76.26958 12.003674  6.353853       0
+income      10.61167  1.023556 10.367448       0</span>
+
+<span class="ann" data-n="<b>Not in dollars.</b> This is σ on the weighted scale (the error per unit of income²), so it can't be compared with OLS's 89.52.">Residual standard error: 4.048323</span>
+
+Wald test
+<span class="ann" data-n="<b>Wald test of the whole model</b> (H₀: income has no effect). χ² = 107.48 is just the t-value squared (10.367² = 107.48). <code>waldtest.default</code> is called directly because lmtest has no ready-made method for gls objects.">  Res.Df Df  Chisq Pr(>Chisq)
+1     37
+2     38 -1 107.48  &lt; 2.2e-16 ***</span></pre></div></div>
+  <figure class="figure"><img src="assets/img/l7-gls-resid.png" alt="GLS standardized residuals against fitted values" loading="lazy"><figcaption><b>plot(fit.gls)</b>: standardized residuals (each divided by its own assumed SD) against fitted values. The fan is gone: the band is roughly even across the whole range, so the weights captured the heteroskedasticity.</figcaption></figure>
+  <div class="callout trap"><div class="c-title">Worth knowing — robust SE or GLS?</div><ul>
+    <li><strong>Robust SE:</strong> same line as OLS, corrected uncertainty, no assumption about the variance form. Safe default.</li>
+    <li><strong>GLS:</strong> a new, more efficient line, but only if the variance form you assume is right. The textbook assumes Var ∝ income (<code>weights = varFixed(~income)</code>), which gives 78.68 + 10.45 × income. The script assumes Var ∝ income², which gives 76.27 + 10.61 × income. Different assumptions, slightly different answers.</li>
+  </ul></div>
+</section>
+
+<section class="section" id="s-serial">
+  <div class="sec-head"><span class="sec-num">7.4</span><h2>Problem 3: serial correlation (autocorrelation)</h2></div>
+  <p>In data ordered in time, today's error is often related to yesterday's: a shock (a strike, a heatwave) lasts several periods. That breaks the assumption that errors are uncorrelated with each other. It's mainly a <strong>time-series</strong> problem; with cross-section data the row order means nothing.</p>
+  <div class="formula">$$ e_t = \rho\, e_{t-1} + u_t \qquad (\text{first-order autocorrelation, AR(1)}) $$<span class="f-cap">ρ = 0: no problem. ρ &gt; 0: positive autocorrelation (errors come in runs). ρ &lt; 0: errors flip sign each period.</span></div>
+
+  <h3>Example 1: no serial correlation</h3>
+  <div class="code" data-label="simulate and fit"><pre class="r">
+set.seed(12345678)
+x &lt;- rep(c(1, -1), 50)
+y1 &lt;- 1 + x + rnorm(100)
+fit = lm(y1 ~ x)
+plot(fit$residuals[-100], fit$residuals[-1])
+cor(fit$residuals[-100], fit$residuals[-1])
+</pre><div class="out"><pre>[1] 0.02971572</pre></div></div>
+  <p><code>rep(c(1, -1), 50)</code> makes x = 1, −1, 1, −1, … (100 values). y1 = 1 + x + independent normal noise, so there is no serial correlation by construction. <code>fit$residuals[-100]</code> = residuals 1…99 (drop the last) and <code>fit$residuals[-1]</code> = residuals 2…100 (drop the first): each residual is paired with the one before it. Their correlation is 0.03, basically zero.</p>
+  <div class="fig-row">
+    <figure class="figure"><img src="assets/img/l7-lag-fit.png" alt="Lag plot of residuals, no autocorrelation" loading="lazy"><figcaption><b>Example 1 lag plot:</b> eₜ against eₜ₋₁ is a shapeless cloud, r = 0.03.</figcaption></figure>
+    <figure class="figure"><img src="assets/img/l7-lag-model1.png" alt="Lag plot of residuals, strong autocorrelation" loading="lazy"><figcaption><b>Example 2 lag plot</b> (below): the points lie along a rising line, r = 0.79. Yesterday's error predicts today's.</figcaption></figure>
+  </div>
+  <div class="code" data-label="testing"><pre class="r">
+bgtest(fit)            # Breusch-Godfrey, first order
+bgtest(fit, order = 4) # up to fourth order
+dwtest(fit)            # Durbin-Watson
+</pre><div class="out"><pre>Breusch-Godfrey test for serial correlation of order up to 1
+LM test = 0.087773, df = 1, <span class="hl">p-value = 0.767</span>
+Breusch-Godfrey test for serial correlation of order up to 4
+LM test = 4.097, df = 4, <span class="hl">p-value = 0.393</span>
+Durbin-Watson test
+DW = 1.9047, <span class="hl">p-value = 0.3519</span>
+alternative hypothesis: true autocorrelation is greater than 0</pre></div></div>
+  <div class="grid2">
+    <div class="card"><span class="tag">Breusch–Godfrey</span><h4>H₀: no serial correlation up to order p</h4><p>Regresses the residuals on x and on p of their own past values; LM = n × R². <code>order = 4</code> also checks lags 2–4 (useful for quarterly data). Here p = 0.77 and 0.39 → <strong>no problem</strong>.</p></div>
+    <div class="card"><span class="tag">Durbin–Watson</span><h4>H₀: no first-order autocorrelation</h4><p>DW = Σ(eₜ − eₜ₋₁)² / Σeₜ² ≈ 2(1 − r). <strong>DW ≈ 2</strong>: none; <strong>near 0</strong>: positive; <strong>near 4</strong>: negative. Here 1.90, p = 0.35 → <strong>no problem</strong>.</p></div>
+  </div>
+
+  <h3>Example 2: strong serial correlation</h3>
+  <div class="code" data-label="AR(1) errors"><pre class="r">
+set.seed(123456)
+y2 &lt;- 1 + .5*x + arima.sim(list(ar=.8) , n=100)
+model1 = lm(y2 ~ x)
+summary(model1)
+cor(model1$residuals[-100], model1$residuals[-1])
+pacf(model1$residuals)
+</pre><div class="out"><pre>            Estimate Std. Error t value Pr(>|t|)
+(Intercept)   0.2864     0.1589   1.802  0.07461 .
+x             0.4623     0.1589   2.909  0.00449 **
+Residual standard error: 1.589 on 98 degrees of freedom
+Multiple R-squared:  0.07948
+
+[1] <span class="hl">0.786152</span></pre></div></div>
+  <p><code>arima.sim(list(ar = .8), n = 100)</code> simulates 100 errors with eₜ = 0.8 eₜ₋₁ + uₜ, the AR(1) formula above with ρ = 0.8. The residual lag correlation is 0.79, close to that 0.8.</p>
+  <div class="fig-row">
+    <figure class="figure"><img src="assets/img/l7-pacf-model1.png" alt="Partial autocorrelation function of residuals" loading="lazy"><figcaption><b>pacf(model1$residuals)</b>: the <b>partial autocorrelation</b> at each lag, i.e. the correlation with the residual k steps back after removing the shorter lags. One tall bar at lag 1 (0.77), the rest inside the dashed 95% bands: an AR(1) pattern.</figcaption></figure>
+    <figure class="figure"><img src="assets/img/l7-resid-time.png" alt="Residuals over time before and after the fix" loading="lazy"><figcaption><b>Residuals over time.</b> Left (model1): long runs above and below zero. Right (model2, after the fix below): they jump around zero with no memory.</figcaption></figure>
+  </div>
+  <div class="code" data-label="testing"><pre class="r">
+bgtest(model1)
+bg4 &lt;- bgtest(model1, order = 4)
+bg4
+coeftest(bg4)
+dwtest(model1)
+</pre><div class="out" data-label="R output — click highlights"><pre>LM test = 59.723, df = 1, <span class="hl">p-value = 1.092e-14</span>
+LM test = 60.381, df = 4, <span class="hl">p-value = 2.413e-12</span>
+
+<span class="ann" data-n="<b>Which lag is guilty?</b> <code>coeftest(bg4)</code> shows the Breusch–Godfrey auxiliary regression: only lag 1 is significant (0.87, z = 8.4). Lags 2–4 add nothing, so it's first-order autocorrelation, as the PACF showed.">               Estimate Std. Error z value Pr(>|z|)
+(Intercept)  -0.0046265  0.1023153 -0.0452   0.9639
+x            -0.0064275  0.1021628 -0.0629   0.9498
+lag(resid)_1  0.8714990  0.1031669  8.4475   &lt;2e-16 ***
+lag(resid)_2 -0.1215832  0.1368935 -0.8882   0.3745
+lag(resid)_3 -0.0158366  0.1372139 -0.1154   0.9081
+lag(resid)_4  0.0122046  0.1064374  0.1147   0.9087</span>
+
+<span class="ann" data-n="<b>DW = 0.42</b>, far below 2 → strong positive autocorrelation. Check: 2(1 − 0.786) = 0.43.">DW = 0.42069, p-value = 1.662e-15</span></pre></div></div>
+  <div class="widget" id="w-ar">
+    <div class="w-head"><span class="w-badge">explore</span><span class="w-title">Turn the autocorrelation up and down</span></div>
+    <div class="w-body">
+      <p class="hint">100 errors built as eₜ = ρ·eₜ₋₁ + uₜ from the same random draws, then y = 1 + 0.5x + e is fitted by OLS. Left: residuals over time. Right: lag plot.</p>
+      <div class="slider"><label for="ar-r">ρ</label><input type="range" id="ar-r" min="-0.9" max="0.95" step="0.05" value="0.8"><output id="ar-ro"></output></div>
+      <div class="w-split"><svg id="ar-time"></svg><svg id="ar-lag"></svg></div>
+      <div class="readout" id="ar-stats"></div>
+      <div class="explain" id="ar-exp"></div>
+    </div>
+  </div>
+
+  <h3>Solving it: add the lagged y</h3>
+  <div class="code" data-label="solving the serial-correlation"><pre class="r">
+model2 = lm(y2[-1]~y2[-100] + x[-1])
+summary(model2)
+bgtest(model2)
+dwtest(model2)
+</pre><div class="out" data-label="R output — click highlights"><pre>Coefficients:
+            Estimate Std. Error t value Pr(>|t|)
+(Intercept)  0.02893    0.09970   0.290    0.772
+<span class="ann" data-n="<b>The lag of y soaks up the memory:</b> 0.774, close to the true ρ = 0.8. Yesterday's y now explains the part of today's y that the correlated errors used to carry.">y2[-100]     0.77410    0.06206  12.474  &lt; 2e-16 ***</span>
+<span class="ann" data-n="<b>Careful comparing with model1:</b> this is the effect of x <i>given yesterday's y</i>, a different quantity from model1's 0.46, so the two numbers aren't directly comparable.">x[-1]        0.78446    0.10197   7.693 1.26e-11 ***</span>
+Residual standard error: 0.9751 on 96 degrees of freedom
+Multiple R-squared:  0.6459
+
+LM test = 2.3387, df = 1, <span class="hl">p-value = 0.1262</span>
+DW = 1.7529, <span class="hl">p-value = 0.1117</span></pre></div></div>
+  <ul>
+    <li><code>y2[-1]</code> = y₂…y₁₀₀ (today) and <code>y2[-100]</code> = y₁…y₉₉ (yesterday), so the model is yₜ = b₀ + b₁ yₜ₋₁ + b₂ xₜ. One observation is lost (96 df).</li>
+    <li>Both tests now give p &gt; 0.05: <strong>the serial correlation is gone</strong>. R² jumped from 0.08 to 0.65 and the error fell from 1.59 to 0.98.</li>
+  </ul>
+  <div class="callout key"><div class="c-title">Worth knowing — if one lag isn't enough</div><p>The lagged y should come out <strong>significant</strong> (here t = 12.5) and the tests should stop rejecting afterwards. If they still reject, the serial correlation may be of <strong>second order</strong> (today depends on the last two periods): add y lagged twice as well, e.g. <code>dynlm(y2 ~ L(y2, 1) + L(y2, 2) + x)</code>. Higher orders and their theory belong to a time-series course.</p></div>
+  <div class="code" data-label="the same with dynlm"><pre class="r">
+library("dynlm")   #install.packages("dynlm")
+summary(dynlm(y2~L(y2,1) + x))  # same result
+</pre><div class="out"><pre>Time series regression with "ts" data:
+Start = 2, End = 100
+            Estimate Std. Error t value Pr(>|t|)
+(Intercept)  0.02893    0.09970   0.290    0.772
+L(y2, 1)     0.77410    0.06206  12.474  &lt; 2e-16 ***
+x            0.78446    0.10197   7.693 1.26e-11 ***</pre></div></div>
+  <p><strong>dynlm</strong> (<b>dyn</b>amic linear models) lets you write lags inside the formula: <code>L(y2, 1)</code> = y2 lagged one period. It lines up the periods and drops the first one automatically, which is less error-prone than the <code>[-1]</code>/<code>[-100]</code> indexing. It works here because <code>arima.sim</code> returns a time-series (<code>ts</code>) object.</p>
+</section>
+
+<section class="section" id="s-quiz">
+  <div class="sec-head"><span class="sec-num">✓</span><h2>Check yourself</h2></div>
+  <div class="quiz" data-id="l7">
+    <div class="quiz-top"><h3>Chapter 7 quiz</h3><span class="quiz-score"></span></div>
+    <div class="q" data-a="2"><div class="q-text">A model has R² = 0.70 and a significant F-test, but two of its three X's are not significant. The most likely cause?</div>
+      <div class="q-opts"><button class="q-opt">Heteroskedasticity</button><button class="q-opt">Serial correlation</button><button class="q-opt">Multicollinearity</button><button class="q-opt">Too many observations</button></div>
+      <div class="q-fb">Overlapping X's inflate the standard errors, so individual t-tests fail while the model as a whole is strong.</div></div>
+    <div class="q" data-a="0"><div class="q-text">In the cars model, cyl has VIF = 10.5. Using the script's rule:</div>
+      <div class="q-opts"><button class="q-opt">cyl produces collinearity (VIF &gt; 10)</button><button class="q-opt">cyl has outliers</button><button class="q-opt">cyl is not correlated with the other X's</button><button class="q-opt">cyl must be the most important variable</button></div>
+      <div class="q-fb">VIF &gt; 10 → collinearity. stepAIC removed cyl and the remaining VIFs fell to 7.7.</div></div>
+    <div class="q" data-a="3"><div class="q-text"><code>bptest(mod1)</code> gives p = 0.0066. What do you conclude?</div>
+      <div class="q-opts"><button class="q-opt">The residuals are not normal</button><button class="q-opt">There is serial correlation</button><button class="q-opt">The variance is constant</button><button class="q-opt">Heteroskedasticity: the error variance changes</button></div>
+      <div class="q-fb">Breusch–Pagan's H₀ is constant variance; p &lt; 0.05 rejects it.</div></div>
+    <div class="q" data-a="1"><div class="q-text">What do robust (HC1) standard errors change?</div>
+      <div class="q-opts"><button class="q-opt">The coefficients and the standard errors</button><button class="q-opt">Only the standard errors (and so t and p); the coefficients stay the same</button><button class="q-opt">Only R²</button><button class="q-opt">Nothing; they're the same as OLS</button></div>
+      <div class="q-fb">83.416 and 10.210 stay; the SEs become 27.46 and 1.81.</div></div>
+    <div class="q" data-a="2"><div class="q-text">Durbin–Watson gives DW = 0.42. This means:</div>
+      <div class="q-opts"><button class="q-opt">No autocorrelation</button><button class="q-opt">Negative autocorrelation</button><button class="q-opt">Strong positive autocorrelation</button><button class="q-opt">Heteroskedasticity</button></div>
+      <div class="q-fb">DW ≈ 2(1 − r): 2 = none, near 0 = positive, near 4 = negative. 0.42 ↔ r ≈ 0.79.</div></div>
+    <div class="q" data-a="0"><div class="q-text"><code>bgtest(fit)</code> gives p = 0.767. What do you conclude?</div>
+      <div class="q-opts"><button class="q-opt">No evidence of serial correlation</button><button class="q-opt">Serial correlation of order 1</button><button class="q-opt">The model must be refitted with a lag</button><button class="q-opt">The variance is constant</button></div>
+      <div class="q-fb">p &gt; 0.05: don't reject H₀ (no serial correlation).</div></div>
+    <div class="q" data-a="3"><div class="q-text">How did the lecture fix the serial correlation in model1?</div>
+      <div class="q-opts"><button class="q-opt">Removed x</button><button class="q-opt">Used robust standard errors</button><button class="q-opt">Used stepAIC</button><button class="q-opt">Added yesterday's y as a regressor: <code>lm(y2[-1] ~ y2[-100] + x[-1])</code></button></div>
+      <div class="q-fb">After adding the lag, BG p = 0.13 and DW = 1.75: the problem is gone. <code>dynlm(y2 ~ L(y2, 1) + x)</code> gives the same.</div></div>
+    <div class="q" data-a="1"><div class="q-text">Which statement about all three problems is true?</div>
+      <div class="q-opts"><button class="q-opt">They make the OLS coefficients biased</button><button class="q-opt">The coefficients stay unbiased, but the standard errors (and so the p-values) become unreliable</button><button class="q-opt">They only affect R²</button><button class="q-opt">They can only happen with time-series data</button></div>
+      <div class="q-fb">Unbiased but inefficient or with wrong SEs, as long as no lagged y is already in the model.</div></div>
+    <div class="controls"><button class="btn ghost quiz-reset">↺ try again</button></div>
+  </div>
+</section>
+
+<section class="section" id="s-sum">
+  <div class="sec-head"><span class="sec-num">★</span><h2>Summary</h2></div>
+  <div class="takeaways"><ul>
+    <li><strong>Multicollinearity</strong>: X's correlated with each other. Symptom: high R², insignificant coefficients. Test: <code>vif()</code> (&gt; 10). Fix: drop a variable, e.g. <code>MASS::stepAIC</code> (cars: cyl dropped, eng becomes significant, VIF 15.8 → 7.7).</li>
+    <li><strong>Heteroskedasticity</strong>: the error spread changes with x (fan-shaped residual plot). Test: <code>bptest()</code>, H₀ = constant variance (food: p = 0.0066). Fix: robust SEs <code>coeftest(fit, vcov. = hccm(fit, type = "hc1"))</code> (same coefficients), or GLS <code>gls(..., weights = varFunc(~income^2))</code> (new coefficients, assumes a variance form).</li>
+    <li><strong>Serial correlation</strong>: errors correlated over time. Check: lag plot, <code>cor(e[-n], e[-1])</code>, <code>pacf()</code>. Tests: <code>bgtest()</code> (any order) and <code>dwtest()</code> (DW ≈ 2 none, near 0 positive). Fix: add the lagged y: <code>lm(y[-1] ~ y[-n] + x[-1])</code> or <code>dynlm(y ~ L(y, 1) + x)</code>.</li>
+    <li>In all three cases OLS coefficients stay unbiased; what breaks is the precision and the honesty of the standard errors, t-values and p-values.</li>
+  </ul></div>
+</section>
+
+<div id="lec-nav"></div>
+</main>
+</div>
+
+<script>
+document.addEventListener('ds:ready', () => {
+  const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
+  const P = window.DS_PLOT;
+  const parse = t => t.trim().split('\n').slice(1).map(l => l.split(',').map(Number));
+  const FOOD = parse(window.DS_ECON.food), INC = FOOD.map(r => r[1]), FEXP = FOOD.map(r => r[0]);
+  // erf-based normal cdf (Abramowitz–Stegun 7.1.26)
+  const pnorm = z => { const t = 1 / (1 + 0.3275911 * Math.abs(z) / Math.SQRT2), e = Math.exp(-z * z / 2); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * e; return z >= 0 ? (1 + y) / 2 : (1 - y) / 2; };
+  const pchisq1 = x => 2 * (1 - pnorm(Math.sqrt(Math.max(x, 0))));   // upper tail, 1 df
+  function ols(x, y) {
+    const n = x.length; let mx = 0, my = 0; for (let i = 0; i < n; i++) { mx += x[i]; my += y[i]; } mx /= n; my /= n;
+    let sxx = 0, sxy = 0; for (let i = 0; i < n; i++) { sxx += (x[i] - mx) ** 2; sxy += (x[i] - mx) * (y[i] - my); }
+    const b1 = sxy / sxx, b0 = my - b1 * mx, e = x.map((xi, i) => y[i] - b0 - b1 * xi);
+    const rss = e.reduce((s, v) => s + v * v, 0), se1 = Math.sqrt(rss / (n - 2) / sxx);
+    const hc0 = x.reduce((s, xi, i) => s + (xi - mx) ** 2 * e[i] ** 2, 0) / (sxx * sxx), seHC1 = Math.sqrt(hc0 * n / (n - 2));
+    return { b0, b1, e, se1, seHC1, mx };
+  }
+  function bp(x, e) {   // studentized (Koenker) Breusch–Pagan: n * R^2 of e^2 on x
+    const e2 = e.map(v => v * v), o = ols(x, e2); const m = e2.reduce((a, b) => a + b, 0) / e2.length;
+    const tss = e2.reduce((s, v) => s + (v - m) ** 2, 0), rss = o.e.reduce((s, v) => s + v * v, 0);
+    const stat = x.length * (1 - rss / tss); return { stat, p: pchisq1(stat) };
+  }
+  function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function normals(seed, n) { const r = rng(seed), out = []; while (out.length < n) { const u = Math.max(r(), 1e-12), v = r(); out.push(Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)); } return out; }
+
+  /* ---------- VIF curve ---------- */
+  (function () {
+    function draw() {
+      const r = +$('#vif-r').value; $('#vif-ro').textContent = r.toFixed(3);
+      const vif = 1 / (1 - r * r);
+      const p = P($('#vif-svg'), { w: 600, h: 280, x: [0, 1], y: [0, 30], xlab: 'correlation between the two X\'s (r)', ylab: 'VIF' });
+      let d = ''; for (let i = 0; i <= 300; i++) { const rr = i / 300 * 0.985; d += (i ? 'L' : 'M') + p.X(rr) + ',' + p.Y(Math.min(1 / (1 - rr * rr), 31)) + ' '; }
+      p.el('path', { d, class: 'ln-blue', style: 'fill:none;stroke-width:2.4' });
+      [[5, 'var(--ink2)'], [10, 'var(--red)']].forEach(([v, c]) => { p.el('line', { x1: p.X(0), x2: p.X(1), y1: p.Y(v), y2: p.Y(v), style: `stroke:${c};stroke-dasharray:6 4` }); const t = p.el('text', { x: p.X(0.02), y: p.Y(v) - 4, class: 'lbl-txt', style: 'fill:' + c }); t.textContent = 'VIF = ' + v; });
+      p.el('circle', { cx: p.X(r), cy: p.Y(Math.min(vif, 30)), r: 7, style: 'fill:var(--red);stroke:var(--ink);stroke-width:1.5' });
+      $('#vif-stats').innerHTML = `<div class="stat"><div class="k">R² between them</div><div class="v">${(r * r).toFixed(3)}</div></div><div class="stat"><div class="k">VIF</div><div class="v ${vif > 10 ? 'bad' : vif > 5 ? 'mid' : 'good'}">${vif.toFixed(2)}</div></div><div class="stat"><div class="k">SE multiplied by</div><div class="v">${Math.sqrt(vif).toFixed(2)}×</div></div>`;
+      $('#vif-exp').innerHTML = `With two X's correlated at r = ${r.toFixed(3)}, each coefficient's variance is ${vif.toFixed(1)} times bigger than with uncorrelated X's, and its standard error ${Math.sqrt(vif).toFixed(2)} times bigger, so its t-value shrinks by the same factor. ` +
+        (Math.abs(r - 0.933) < 0.002 ? 'This is <b>eng and wgt</b> in the cars data: VIF 7.72, exactly what <code>vif(mod1.step)</code> prints.' : 'Notice how flat the curve is until about r = 0.7, and how fast it explodes after 0.9: the damage is concentrated at very high correlations. (eng–wgt: r = 0.933; cyl–eng: r = 0.951.)');
+    }
+    $('#vif-r').addEventListener('input', draw); draw();
+  })();
+
+  /* ---------- heteroskedasticity fan ---------- */
+  (function () {
+    let real = false;
+    const Z = normals(20201204, INC.length);
+    function draw() {
+      const g = +$('#fan-g').value; $('#fan-go').textContent = g.toFixed(2);
+      const y = real ? FEXP : INC.map((x, i) => 83 + 10.2 * x + Z[i] * 89 * (1 - g + g * x / 19.6));
+      const o = ols(INC, y), t = bp(INC, o.e);
+      const p = P($('#fan-svg'), { w: 620, h: 300, x: [0, 35], y: [0, 650], xlab: 'income ($100 / week)', ylab: 'food spending ($ / week)' });
+      p.el('line', { x1: p.X(0), y1: p.Y(o.b0), x2: p.X(35), y2: p.Y(o.b0 + o.b1 * 35), class: 'ln' });
+      INC.forEach((x, i) => p.el('circle', { cx: p.X(x), cy: p.Y(Math.max(0, Math.min(650, y[i]))), r: 4.5, class: real ? 'pt-red' : 'pt' }));
+      const pv = t.p < 1e-4 ? t.p.toExponential(1) : t.p.toFixed(4);
+      $('#fan-stats').innerHTML = `<div class="stat"><div class="k">slope</div><div class="v">${o.b1.toFixed(3)}</div></div><div class="stat"><div class="k">BP statistic</div><div class="v">${t.stat.toFixed(3)}</div></div><div class="stat"><div class="k">bptest p-value</div><div class="v ${t.p < 0.05 ? 'bad' : 'good'}">${pv}</div></div><div class="stat"><div class="k">OLS SE of slope</div><div class="v">${o.se1.toFixed(3)}</div></div><div class="stat"><div class="k">robust (HC1) SE</div><div class="v">${o.seHC1.toFixed(3)}</div></div>`;
+      $('#fan-exp').innerHTML = real
+        ? 'The real food data: BP = 7.384, p = 0.0066, the same as <code>bptest(mod1)</code>. OLS SE 2.093 vs robust 1.809, the same as <code>hccm(type = "hc1")</code>. Move the slider to go back to simulated data.'
+        : (t.p < 0.05 ? `The points fan out as income grows, and Breusch–Pagan detects it (p = ${pv}). The OLS and robust standard errors disagree; the robust one is the honest one.` : `The spread is (nearly) the same at all incomes: Breusch–Pagan finds no evidence against constant variance (p = ${pv}), and the OLS and robust SEs are close.`) + ' The slope barely moves as you drag: heteroskedasticity doesn\'t bias the line, it only spoils the standard errors.';
+    }
+    $('#fan-real').addEventListener('click', () => { real = true; draw(); });
+    $('#fan-g').addEventListener('input', () => { real = false; draw(); });
+    draw();
+  })();
+
+  /* ---------- autocorrelation slider ---------- */
+  (function () {
+    const U = normals(627, 100), X = Array.from({ length: 100 }, (_, i) => i % 2 ? -1 : 1);
+    function draw() {
+      const rho = +$('#ar-r').value; $('#ar-ro').textContent = rho.toFixed(2);
+      const e = []; for (let t = 0; t < 100; t++) e.push((t ? rho * e[t - 1] : 0) + U[t]);
+      const y = X.map((x, t) => 1 + 0.5 * x + e[t]), o = ols(X, y), r = o.e;
+      let num = 0, den = 0; for (let t = 0; t < 100; t++) { den += r[t] * r[t]; if (t) num += (r[t] - r[t - 1]) ** 2; }
+      const dw = num / den, lr = window.S.cor(r.slice(0, 99), r.slice(1));
+      const lim = Math.max(3, ...r.map(Math.abs)) * 1.05;
+      const pt = P($('#ar-time'), { w: 420, h: 250, x: [0, 100], y: [-lim, lim], xlab: 'time t', ylab: 'residual' });
+      pt.el('line', { x1: pt.X(0), x2: pt.X(100), y1: pt.Y(0), y2: pt.Y(0), style: 'stroke:var(--red)' });
+      pt.el('path', { d: r.map((v, t) => (t ? 'L' : 'M') + pt.X(t + 1) + ',' + pt.Y(v)).join(' '), class: 'ln-blue', style: 'fill:none;stroke-width:1.6' });
+      const pl = P($('#ar-lag'), { w: 300, h: 250, x: [-lim, lim], y: [-lim, lim], xlab: 'e(t−1)', ylab: 'e(t)' });
+      for (let t = 1; t < 100; t++) pl.el('circle', { cx: pl.X(r[t - 1]), cy: pl.Y(r[t]), r: 3, class: 'pt' });
+      $('#ar-stats').innerHTML = `<div class="stat"><div class="k">lag-1 correlation</div><div class="v">${lr.toFixed(3)}</div></div><div class="stat"><div class="k">Durbin–Watson</div><div class="v ${dw < 1.5 || dw > 2.5 ? 'bad' : 'good'}">${dw.toFixed(3)}</div></div><div class="stat"><div class="k">2(1 − r)</div><div class="v">${(2 * (1 - lr)).toFixed(3)}</div></div><div class="stat"><div class="k">slope of x</div><div class="v">${o.b1.toFixed(3)}</div></div>`;
+      $('#ar-exp').innerHTML = Math.abs(rho) < 0.15 ? 'ρ ≈ 0: the residuals have no memory. The time plot crosses zero all the time, the lag plot is a round cloud, and DW is near 2.'
+        : rho > 0 ? `ρ = ${rho.toFixed(2)} &gt; 0: errors come in <b>long runs</b> above and below zero, the lag plot slopes upward, and DW falls towards 0 (DW ≈ 2(1 − r)). This is the pattern of the lecture's model1 (ρ = 0.8, DW = 0.42).`
+        : `ρ = ${rho.toFixed(2)} &lt; 0: errors <b>flip sign</b> almost every period, the lag plot slopes downward, and DW rises towards 4. Rarer in economic data, but possible.`;
+    }
+    $('#ar-r').addEventListener('input', draw); draw();
+  })();
+});
+</script>
+</body>
+</html>

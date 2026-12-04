@@ -25,11 +25,11 @@ window.R_SNIPPETS = [
   <div>
     <div class="badge">interactive study notes</div>
     <h1>Fundamentals of Data Science <em>with R</em></h1>
-    <p>From typing <code>2 + 3</code> to fitting multiple regressions, testing them, checking their assumptions and rescuing them from missing data and outliers, and choosing which predictors to keep — every step explained in plain language, with real R output and things you can play with.</p>
+    <p>From typing <code>2 + 3</code> to fitting multiple regressions, testing them, checking their assumptions and rescuing them from missing data and outliers, choosing which predictors to keep, and fixing the classic econometric problems — every step explained in plain language, with real R output and things you can play with.</p>
     <div class="home-stats">
-      <div><div class="n">6</div><div class="l">chapters</div></div>
-      <div><div class="n">26</div><div class="l">interactive tools</div></div>
-      <div><div class="n">47</div><div class="l">quiz questions</div></div>
+      <div><div class="n">7</div><div class="l">chapters</div></div>
+      <div><div class="n">29</div><div class="l">interactive tools</div></div>
+      <div><div class="n">55</div><div class="l">quiz questions</div></div>
     </div>
   </div>
   <div class="hero-plot" aria-label="Animation: a regression line fitting itself to points">
@@ -76,6 +76,12 @@ window.R_SNIPPETS = [
       <div><h3>Model selection</h3>
         <p>Too many correlated predictors: multicollinearity and VIF, why R² can't choose, AIC vs BIC, stepwise selection with stepAIC (forward, backward, both) and best subsets of size q with FWDselect.</p>
         <div class="tags"><span>vif</span><span>stepAIC</span><span>forward · backward</span><span>FWDselect</span><span>qselection</span><span>AIC · BIC</span></div></div>
+      <div class="side"></div></a></li>
+    <li><a class="syl" href="lecture7.html" style="--acc:#8a4fbf" data-id="l7">
+      <span class="n">07</span>
+      <div><h3>Econometric problems</h3>
+        <p>The three classic ways OLS goes wrong: multicollinearity (VIF, fix with stepAIC), heteroskedasticity (Breusch–Pagan, robust standard errors, GLS) and serial correlation (Breusch–Godfrey, Durbin–Watson, fix with a lagged y).</p>
+        <div class="tags"><span>vif</span><span>bptest</span><span>hccm</span><span>gls</span><span>bgtest</span><span>dwtest</span><span>dynlm</span></div></div>
       <div class="side"></div></a></li>
     <li><a class="syl" href="reference.html" style="--acc:var(--ink)" data-id="ref">
       <span class="n">✎</span>

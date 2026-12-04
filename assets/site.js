@@ -10,6 +10,7 @@
     { id: 'l4', href: 'lecture4.html', short: 'Ch4', title: 'Missing Data in Regression' },
     { id: 'l5', href: 'lecture5.html', short: 'Ch5', title: 'Outliers & Robust Regression' },
     { id: 'l6', href: 'lecture6.html', short: 'Ch6', title: 'Model Selection' },
+    { id: 'l7', href: 'lecture7.html', short: 'Ch7', title: 'Econometric Problems' },
     { id: 'ref', href: 'reference.html', short: 'Cheat sheet', title: 'Cheat sheet' }
   ];
   window.DS_PAGES = PAGES;
@@ -429,6 +430,7 @@
         if (window.DS_MISSING) { await webR.FS.writeFile('/home/web_user/dataset with missing.csv', enc(window.DS_MISSING.csv)); files.push('dataset with missing.csv'); }
         if (window.DS_OUTLIERS) { await webR.FS.writeFile('/home/web_user/dataset_outliers.csv', enc(window.DS_OUTLIERS)); files.push('dataset_outliers.csv'); }
         if (window.DS_SELECT) { await webR.FS.writeFile('/home/web_user/SelectData.csv', enc(window.DS_SELECT)); files.push('SelectData.csv'); }
+        if (window.DS_ECON) { for (const k of ['cars', 'food']) { await webR.FS.writeFile(`/home/web_user/${k}.csv`, enc(window.DS_ECON[k])); files.push(k + '.csv'); } }
         this.webR = webR;
         this.shelter = await new webR.Shelter();
         this.dot.className = 'dot ready';

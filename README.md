@@ -14,6 +14,7 @@ Interactive study notes for DS550 — learning R and regression from scratch. Ev
 | 04 | Missing data in regression: `md.pattern`, mean imputation, multiple imputation with `mice`, AIC/BIC |
 | 05 | Outliers and robust regression: diagnostic tests (`harvtest`, `gqtest`), M, S and MM estimators with `rlm` and `lqs` |
 | 06 | Model selection: VIF, AIC/BIC, stepwise regression with `stepAIC`, best subsets with `FWDselect` |
+| 07 | Econometric problems: multicollinearity (`vif`), heteroskedasticity (`bptest`, robust SEs, `gls`), serial correlation (`bgtest`, `dwtest`, `dynlm`) |
 | ✎ | Cheat sheet: R functions, formulas, hypothesis tests and interpretation templates |
 
 ## Features

@@ -114,6 +114,14 @@
     <tr><td class="mono">AIC(fit) · BIC(fit)</td><td>information criteria (smaller = better; BIC penalises size more)</td><td>4, 6</td></tr>
     <tr><td class="mono">selection(x, y, q = 3, method = "lm", criterion = "aicc")</td><td>FWDselect: best subset of q predictors (x = table of predictors, y = vector)</td><td>6</td></tr>
     <tr><td class="mono">qselection(x, y, qvector = 1:9, ...) · plot()</td><td>FWDselect: best subset for each size q; * marks the best q</td><td>6</td></tr>
+    <tr class="grp"><td colspan="3">econometric problems</td></tr>
+    <tr><td class="mono">bptest(fit)</td><td>lmtest: Breusch–Pagan test of H₀: constant variance</td><td>7</td></tr>
+    <tr><td class="mono">coeftest(fit, vcov. = hccm(fit, type = "hc1"))</td><td>t-tests with robust (White, HC1) standard errors; coefficients unchanged</td><td>7</td></tr>
+    <tr><td class="mono">gls(y ~ x, data, weights = varFunc(~x^2))</td><td>nlme: generalized least squares, Var(e) ∝ x²</td><td>7</td></tr>
+    <tr><td class="mono">cor(e[-n], e[-1]) · pacf(e)</td><td>lag-1 correlation of residuals · partial autocorrelation plot</td><td>7</td></tr>
+    <tr><td class="mono">bgtest(fit, order = 4)</td><td>lmtest: Breusch–Godfrey test of H₀: no serial correlation up to that order</td><td>7</td></tr>
+    <tr><td class="mono">dwtest(fit)</td><td>lmtest: Durbin–Watson (≈ 2 none, near 0 positive, near 4 negative)</td><td>7</td></tr>
+    <tr><td class="mono">dynlm(y ~ L(y, 1) + x)</td><td>regression with lagged y (fix for serial correlation)</td><td>7</td></tr>
     <tr><td class="mono">install.packages("pkg") · library(pkg)</td><td>install once · load each session</td><td>2</td></tr>
   </table></div>
 </section>
@@ -152,6 +160,9 @@
     <tr><td>Shapiro–Wilk</td><td>residuals are normal</td><td class="mono">shapiro.test(fit$resid)</td><td>residuals are <em>not</em> normal</td></tr>
     <tr><td>Harvey–Collier</td><td>the relationship is linear</td><td class="mono">harvtest(fit, order.by = ~ x)</td><td>the relationship is <em>not</em> linear</td></tr>
     <tr><td>Goldfeld–Quandt</td><td>constant error variance (homoscedasticity)</td><td class="mono">gqtest(fit, order.by = ~ x)</td><td>heteroscedasticity: the variance changes</td></tr>
+    <tr><td>Breusch–Pagan</td><td>constant error variance</td><td class="mono">bptest(fit)</td><td>heteroskedasticity</td></tr>
+    <tr><td>Breusch–Godfrey</td><td>no serial correlation (up to order p)</td><td class="mono">bgtest(fit, order = p)</td><td>serial correlation</td></tr>
+    <tr><td>Durbin–Watson</td><td>no first-order autocorrelation</td><td class="mono">dwtest(fit)</td><td>positive autocorrelation (DW well below 2)</td></tr>
   </table></div>
   <p class="small muted">Robust fits (<code>summary(rlm(...))</code>) give no p-values: use |t value| &gt; 2 as a rough 5% rule.</p>
   <div class="callout trap"><div class="c-title">Classic traps</div><ul>
